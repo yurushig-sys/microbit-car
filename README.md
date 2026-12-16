@@ -36,7 +36,7 @@ Web Bluetooth は **HTTPS（または PC のローカルファイル）** でし
 | Android | Chrome | HTTPS で公開した URL を開く |
 | iPhone / iPad | **Bluefy**（App Store 無料） | Safari・iOS版Chrome は非対応。Bluefy で URL を開く |
 
-スマホ用には GitHub Pages などで `index.html` を HTTPS 公開してください。
+公開URL（スマホ・PC共通）: **https://yurushig-sys.github.io/microbit-car/**
 
 ## 3. 使い方
 
