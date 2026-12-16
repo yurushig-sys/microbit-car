@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14171c">
+<title>micro:bit Car コントローラ</title>
+<style>
+  :root {
+    --bg: #14171c; --panel: #1e232b; --line: #2e3540; --text: #e8ecf1; --mute: #8b95a3;
+    --accent: #3fa7ff; --ok: #35c46a; --warn: #f2b233; --danger: #ef4b4b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; flex: 1; font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mute); display: inline-block; margin-right: 6px; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  #status { font-size: 13px; color: var(--mute); white-space: nowrap; }
+  #connectBtn { background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; }
+  #connectBtn.disconnect { background: var(--line); }
+
+  #notice { display: none; margin: 10px 14px 0; padding: 10px 12px; border-radius: 8px; background: #3a2c12; color: #ffd58a; font-size: 13px; line-height: 1.5; }
+
+  main { flex: 1; display: grid; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; gap: 10px; padding: 10px 14px 14px; min-height: 0; }
+  @media (orientation: landscape) and (min-width: 640px) {
+    main { grid-template-columns: minmax(260px, 1fr) 1.3fr; grid-template-rows: auto 1fr auto; }
+    #tabs { grid-column: 1; grid-row: 1; }
+    #telemetry { grid-column: 1; grid-row: 2; align-self: start; }
+    #stage { grid-column: 2; grid-row: 1 / span 2; }
+    #bottom { grid-column: 1 / span 2; grid-row: 3; }
+  }
+
+  #tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: var(--panel); padding: 5px; border-radius: 10px; }
+  #tabs button { padding: 10px 4px; border-radius: 7px; background: transparent; color: var(--mute); font-size: 14px; font-weight: 600; }
+  #tabs button.active { background: var(--accent); color: #fff; }
+
+  #telemetry { display: grid; grid-template-columns: 1.6fr 1fr; gap: 10px; }
+  .card { background: var(--panel); border-radius: 10px; padding: 10px 12px; }
+  .label { font-size: 11px; color: var(--mute); letter-spacing: .04em; }
+  #dist { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #dist small { font-size: 13px; color: var(--mute); font-weight: 400; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+  .bar > div { height: 100%; width: 0; background: var(--ok); transition: width .15s, background .15s; }
+  .sensors { display: flex; gap: 10px; margin-top: 8px; align-items: center; }
+  .sensor { flex: 1; text-align: center; font-size: 11px; color: var(--mute); }
+  .sensor div { height: 26px; border-radius: 6px; border: 2px solid var(--line); background: #f4f4f4; margin-bottom: 3px; }
+  .sensor div.black { background: #000; border-color: var(--accent); }
+
+  #stage { background: var(--panel); border-radius: 12px; display: flex; align-items: center; justify-content: center; position: relative; min-height: 260px; overflow: hidden; }
+  #banner { position: absolute; top: 10px; left: 10px; right: 10px; padding: 8px; border-radius: 8px; text-align: center; font-weight: 700; font-size: 14px; background: var(--danger); color: #fff; display: none; }
+  #banner.show { display: block; }
+
+  .pane { display: none; width: 100%; height: 100%; align-items: center; justify-content: center; flex-direction: column; gap: 16px; padding: 20px; }
+  .pane.active { display: flex; }
+
+  #joy { position: relative; width: min(72vw, 52vh, 300px); aspect-ratio: 1; border-radius: 50%;
+    background: radial-gradient(circle, #262c36 0%, #1a1f26 70%); border: 2px solid var(--line); touch-action: none; }
+  #joy::before, #joy::after { content: ""; position: absolute; background: var(--line); }
+  #joy::before { left: 50%; top: 12%; bottom: 12%; width: 1px; }
+  #joy::after { top: 50%; left: 12%; right: 12%; height: 1px; }
+  #knob { position: absolute; width: 34%; aspect-ratio: 1; left: 33%; top: 33%; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #6cc0ff, var(--accent)); box-shadow: 0 4px 14px rgba(0,0,0,.5); z-index: 1; pointer-events: none; }
+  .hint { font-size: 12px; color: var(--mute); text-align: center; }
+  #driveOut { font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+
+  .bigBtn { width: min(60vw, 220px); aspect-ratio: 1; border-radius: 50%; font-size: 22px; font-weight: 700; background: var(--ok); color: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+  .bigBtn.running { background: var(--warn); color: #222; }
+  .bigBtn.small { width: min(34vw, 120px); font-size: 18px; }
+  .lineCfg { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+  .cfgRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .cfgRow input { width: 140px; accent-color: var(--accent); }
+  .seg { display: inline-flex; background: var(--bg); border-radius: 7px; padding: 3px; }
+  .seg button { padding: 6px 12px; border-radius: 5px; background: transparent; color: var(--mute); font-size: 13px; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .levelDesc { font-size: 12px; color: var(--mute); margin-top: -4px; }
+  #banner.info { background: var(--warn); color: #222; }
+  .pane[data-pane="2"] { gap: 12px; padding: 14px; overflow-y: auto; }
+  .modeDesc { font-size: 13px; color: var(--mute); text-align: center; line-height: 1.6; max-width: 320px; }
+
+  #bottom { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+  .speed { background: var(--panel); border-radius: 10px; padding: 8px 12px; display: flex; align-items: center; gap: 10px; }
+  .speed input { flex: 1; accent-color: var(--accent); height: 28px; }
+  #speedVal { width: 36px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  #stopBtn { background: var(--danger); color: #fff; font-weight: 800; font-size: 18px; padding: 14px 22px; border-radius: 10px; letter-spacing: .05em; }
+  button:disabled { opacity: .45; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+  <h1>micro:bit Car</h1>
+  <span id="status"><span class="dot" id="dot"></span><span id="statusText">未接続</span></span>
+  <button id="connectBtn">接続</button>
+</header>
+<div id="notice"></div>
+
+<main>
+  <nav id="tabs">
+    <button data-mode="1" class="active">リモコン</button>
+    <button data-mode="2">ライン<br>トレース</button>
+    <button data-mode="3">自動回避</button>
+  </nav>
+
+  <section id="telemetry">
+    <div class="card">
+      <div class="label">前方の距離（超音波）</div>
+      <div id="dist">--- <small>cm</small></div>
+      <div class="bar"><div id="distBar"></div></div>
+    </div>
+    <div class="card">
+      <div class="label">ラインセンサ</div>
+      <div class="sensors">
+        <div class="sensor"><div id="sL"></div>左 <span id="sLv">-</span></div>
+        <div class="sensor"><div id="sR"></div>右 <span id="sRv">-</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="stage">
+    <div id="banner">障害物 10cm以内 — 停止中</div>
+
+    <div class="pane active" data-pane="1">
+      <div id="joy"><div id="knob"></div></div>
+      <div id="driveOut">左 0 ／ 右 0</div>
+      <div class="hint">ドラッグで操作　PC：矢印キー / WASD、スペースで停止</div>
+    </div>
+
+    <div class="pane" data-pane="2">
+      <button class="bigBtn small" data-start="2">スタート</button>
+      <div class="lineCfg">
+        <div class="cfgRow"><span>レベル</span>
+          <span class="seg" id="cfgLevel"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></span></div>
+        <div class="levelDesc" id="levelDesc"></div>
+        <div class="cfgRow"><span>黒線の上での値</span>
+          <span class="seg" id="cfgBlack"><button data-v="1">1</button><button data-v="0">0</button></span></div>
+        <div class="cfgRow"><span>左右センサ入れ替え</span>
+          <span class="seg" id="cfgSwap"><button data-v="0">しない</button><button data-v="1">する</button></span></div>
+        <div class="cfgRow"><span>最大ステアリング <b id="steerMaxVal">70</b></span>
+          <input id="cfgSteerMax" type="range" min="10" max="100" step="5" value="70"></div>
+        <div class="cfgRow"><span>切り増し速さ <b id="steerRateVal">150</b></span>
+          <input id="cfgSteerRate" type="range" min="50" max="500" step="25" value="150"></div>
+        <div class="cfgRow"><span>現在のステアリング</span><b id="steerNow">0</b></div>
+      </div>
+      <div class="modeDesc">2つのセンサを両方とも黒線の上に置きます。<br>
+        ① 黒線の上で表示が両方<b>黒</b>になるか確認（ならなければ「黒線の上での値」を切替）<br>
+        ② 曲がる向きが逆なら「左右入れ替え」<br>
+        ③ 左右にふらつく → 切り増し速さ・最大ステアリングを下げる<br>
+        ④ 急カーブで外れる → 切り増し速さを上げるか速度を下げる<br>
+        <small>ステアリング100で内側の車輪が停止（逆回転はしません）</small></div>
+    </div>
+
+    <div class="pane" data-pane="3">
+      <button class="bigBtn" data-start="3">スタート</button>
+      <div class="modeDesc">前方20cmに障害物を見つけると、後退して向きを変えながら走り回ります。</div>
+    </div>
+  </section>
+
+  <section id="bottom">
+    <div class="speed">
+      <span class="label">速度</span>
+      <input id="speed" type="range" min="10" max="100" step="5" value="50">
+      <span id="speedVal">50</span>
+    </div>
+    <button id="stopBtn">STOP</button>
+  </section>
+</main>
+
+<script>
+(() => {
+  const UART_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  const UART_TX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // micro:bit → 端末（indicate）
+  const UART_RX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e'; // 端末 → micro:bit（write）
+  const STOP_CM = 10;
+
+  const $ = id => document.getElementById(id);
+  const enc = new TextEncoder(), dec = new TextDecoder();
+
+  let device = null, rxChar = null, txChar = null;
+  let useNoResponse = false;
+  let tab = 1;            // 表示中のタブ（1 リモコン / 2 ライン / 3 回避）
+  let running = 0;        // micro:bitに送ったモード（0 = 停止）
+  let drive = { l: 0, r: 0 };
+  let queue = [];          // モード・速度などの優先コマンド
+  let busy = false, lastDriveStr = '', lastDriveAt = 0;
+  let rxBuf = '', lastTelemetry = 0, wasBlocked = false, lastModeAt = 0;
+
+  // ---------- 対応ブラウザチェック ----------
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!navigator.bluetooth) {
+    const n = $('notice');
+    n.style.display = 'block';
+    n.innerHTML = isIOS
+      ? 'iPhone / iPad の Safari・Chrome は Web Bluetooth に対応していません。App Store の無料アプリ <b>「Bluefy – Web BLE Browser」</b> でこのページを開いてください。'
+      : 'このブラウザは Web Bluetooth に対応していません。<b>Chrome</b> または <b>Edge</b> で開いてください（Android は Chrome）。';
+    $('connectBtn').disabled = true;
+  }
+
+  // ---------- 接続 ----------
+  $('connectBtn').addEventListener('click', async () => {
+    if (device && device.gatt.connected) { await setRunning(0); device.gatt.disconnect(); return; }
+    try {
+      setStatus('検索中…');
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: 'BBC micro:bit' }],
+        optionalServices: [UART_SERVICE]
+      });
+      device.addEventListener('gattserverdisconnected', onDisconnected);
+      await connect();
+    } catch (e) {
+      setStatus(device && device.gatt.connected ? '接続中' : '未接続');
+      if (e.name !== 'NotFoundError') alert('接続できませんでした: ' + e.message);
+    }
+  });
+
+  async function connect() {
+    setStatus('接続中…');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(UART_SERVICE);
+    rxChar = await svc.getCharacteristic(UART_RX);
+    txChar = await svc.getCharacteristic(UART_TX);
+    txChar.addEventListener('characteristicvaluechanged', onData);
+    await txChar.startNotifications();
+    queue = [];
+    send('V,' + $('speed').value);
+    sendLineCfg();
+    if (tab === 1) setRunning(1);
+    setStatus((device.name || 'micro:bit').replace('BBC micro:bit', 'micro:bit'), true);
+    $('connectBtn').textContent = '切断';
+    $('connectBtn').classList.add('disconnect');
+  }
+
+  function onDisconnected() {
+    rxChar = txChar = null;
+    running = 0; updateStartButtons();
+    setStatus('切断されました');
+    $('connectBtn').textContent = '接続';
+    $('connectBtn').classList.remove('disconnect');
+    showTelemetry(null);
+  }
+
+  function setStatus(text, on = false) {
+    $('statusText').textContent = text;
+    $('dot').classList.toggle('on', on);
+  }
+
+  // ---------- 送信（同時書き込みを防ぐため1本の送信ループで送る） ----------
+  function send(cmd) { queue.push(cmd); }
+
+  async function write(str) {
+    const data = enc.encode(str + '\n');
+    if (!useNoResponse && rxChar.writeValueWithResponse) {
+      try { await rxChar.writeValueWithResponse(data); return; }
+      catch (e) { if (e.name !== 'NotSupportedError') throw e; useNoResponse = true; }
+    }
+    if (rxChar.writeValueWithoutResponse) await rxChar.writeValueWithoutResponse(data);
+    else await rxChar.writeValue(data);
+  }
+
+  async function pump() {
+    if (busy || !rxChar) return;
+    let msg = null;
+    const now = performance.now();
+    if (queue.length) msg = queue.shift();
+    else if (running === 1) {
+      const s = `D,${drive.l},${drive.r}`;
+      // 値が変わったら即送信、変わらなくても250msごとに送る（micro:bit側の通信途絶停止用）
+      if (s !== lastDriveStr || now - lastDriveAt > 250) { msg = s; lastDriveStr = s; lastDriveAt = now; }
+    }
+    if (!msg) return;
+    busy = true;
+    try { await write(msg); } catch (e) { console.warn('write failed', e); }
+    busy = false;
+  }
+  setInterval(pump, 40);
+
+  // ---------- 受信（テレメトリ） ----------
+  function onData(ev) {
+    rxBuf += dec.decode(ev.target.value);
+    let i;
+    while ((i = rxBuf.indexOf('\n')) >= 0) {
+      const line = rxBuf.slice(0, i).trim();
+      rxBuf = rxBuf.slice(i + 1);
+      const p = line.split(',');
+      if (p[0] === 'T' && p.length >= 6) {
+        showTelemetry({ dist: +p[1], l: +p[2], r: +p[3], mode: +p[4], status: +p[5], steer: +(p[6] || 0), blocked: p[5] === '1' });
+      }
+    }
+  }
+
+  function showTelemetry(t) {
+    if (!t) {
+      $('dist').innerHTML = '--- <small>cm</small>';
+      $('distBar').style.width = '0';
+      ['sL', 'sR'].forEach(id => $(id).classList.remove('black'));
+      $('sLv').textContent = $('sRv').textContent = '-';
+      $('banner').classList.remove('show');
+      return;
+    }
+    lastTelemetry = performance.now();
+    const far = t.dist >= 400;
+    $('dist').innerHTML = (far ? '遠い' : t.dist) + ' <small>cm</small>';
+    const bar = $('distBar');
+    bar.style.width = (far ? 100 : Math.min(100, t.dist)) + '%';
+    bar.style.background = t.dist <= STOP_CM ? 'var(--danger)' : t.dist <= 20 ? 'var(--warn)' : 'var(--ok)';
+    // 「黒線の上での値」の設定に合わせて黒/白を表示（値そのものも併記）
+    $('sL').classList.toggle('black', t.l === lineCfg.black);
+    $('sR').classList.toggle('black', t.r === lineCfg.black);
+    $('sLv').textContent = t.l; $('sRv').textContent = t.r;
+    $('steerNow').textContent = t.steer > 0 ? '右 ' + t.steer : t.steer < 0 ? '左 ' + (-t.steer) : '0';
+    const banner = $('banner');
+    const msg = { 1: '障害物 10cm以内 — 停止中', 2: 'ラインを探しています…', 3: 'ラインを見失ったため停止' }[t.status];
+    banner.classList.toggle('show', !!msg);
+    banner.classList.toggle('info', t.status === 2);
+    if (msg) banner.textContent = msg;
+    if (t.blocked && !wasBlocked && navigator.vibrate) navigator.vibrate(120);
+    wasBlocked = t.blocked;
+    // 本体ボタン等でモードが変わった場合に表示を合わせる
+    if (t.mode !== running && performance.now() - lastModeAt > 1000) { running = t.mode; updateStartButtons(); }
+  }
+  setInterval(() => {
+    if (rxChar && performance.now() - lastTelemetry > 2000) setStatus('応答なし…', false);
+    else if (rxChar) setStatus((device.name || '').replace('BBC micro:bit', 'micro:bit') || '接続中', true);
+  }, 1000);
+
+  // ---------- モード ----------
+  async function setRunning(m) {
+    running = m; lastModeAt = performance.now();
+    drive = { l: 0, r: 0 }; resetKnob();
+    if (rxChar) send('M,' + m);
+    updateStartButtons();
+  }
+
+  function updateStartButtons() {
+    document.querySelectorAll('[data-start]').forEach(b => {
+      const on = running === +b.dataset.start;
+      b.classList.toggle('running', on);
+      b.textContent = on ? '停止' : 'スタート';
+      b.disabled = !rxChar;
+    });
+  }
+  updateStartButtons();
+
+  $('tabs').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    tab = +b.dataset.mode;
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', +p.dataset.pane === tab));
+    // タブ切替時はいったん停止。リモコンはそのまま操作可能に
+    setRunning(tab === 1 ? 1 : 0);
+  });
+
+  document.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click', () => {
+    const m = +b.dataset.start;
+    setRunning(running === m ? 0 : m);
+  }));
+
+  $('stopBtn').addEventListener('click', () => {
+    queue = [];
+    setRunning(0); // リモコンはスティックに触れると再開
+  });
+
+  // ---------- 速度 ----------
+  let speedTimer = null;
+  $('speed').addEventListener('input', e => {
+    $('speedVal').textContent = e.target.value;
+    clearTimeout(speedTimer);
+    speedTimer = setTimeout(() => { if (rxChar) send('V,' + e.target.value); }, 150);
+  });
+  const maxSpeed = () => +$('speed').value;
+
+  // ---------- ライントレース設定（端末に保存し、接続時に送る） ----------
+  let lineCfg = { black: 1, swap: 0, steerMax: 70, steerRate: 150, level: 2 };
+  try { Object.assign(lineCfg, JSON.parse(localStorage.getItem('mbcar.line') || '{}')); } catch (e) {}
+  const LEVEL_DESC = {
+    1: 'ラインを見失ったら停止',
+    2: '直前に曲がった方向へ旋回してラインを探す',
+    3: 'レベル2で見つからなければ逆方向も探し、それでもなければ停止'
+  };
+  function sendLineCfg() { if (rxChar) send(`L,${lineCfg.black},${lineCfg.swap},${lineCfg.steerMax},${lineCfg.level},${lineCfg.steerRate}`); }
+  function renderLineCfg() {
+    document.querySelectorAll('#cfgLevel button').forEach(b => b.classList.toggle('on', +b.dataset.v === lineCfg.level));
+    $('levelDesc').textContent = LEVEL_DESC[lineCfg.level];
+    document.querySelectorAll('#cfgBlack button').forEach(b => b.classList.toggle('on', +b.dataset.v === lineCfg.black));
+    document.querySelectorAll('#cfgSwap button').forEach(b => b.classList.toggle('on', +b.dataset.v === lineCfg.swap));
+    $('cfgSteerMax').value = lineCfg.steerMax; $('steerMaxVal').textContent = lineCfg.steerMax;
+    $('cfgSteerRate').value = lineCfg.steerRate; $('steerRateVal').textContent = lineCfg.steerRate;
+  }
+  function changeLineCfg(k, v) {
+    lineCfg[k] = v;
+    localStorage.setItem('mbcar.line', JSON.stringify(lineCfg));
+    renderLineCfg(); sendLineCfg();
+  }
+  $('cfgLevel').addEventListener('click', e => { const b = e.target.closest('button'); if (b) changeLineCfg('level', +b.dataset.v); });
+  $('cfgBlack').addEventListener('click', e => { const b = e.target.closest('button'); if (b) changeLineCfg('black', +b.dataset.v); });
+  $('cfgSwap').addEventListener('click', e => { const b = e.target.closest('button'); if (b) changeLineCfg('swap', +b.dataset.v); });
+  $('cfgSteerMax').addEventListener('input', e => { $('steerMaxVal').textContent = e.target.value; });
+  $('cfgSteerMax').addEventListener('change', e => changeLineCfg('steerMax', +e.target.value));
+  $('cfgSteerRate').addEventListener('input', e => { $('steerRateVal').textContent = e.target.value; });
+  $('cfgSteerRate').addEventListener('change', e => changeLineCfg('steerRate', +e.target.value));
+  renderLineCfg();
+
+  // ---------- ジョイスティック ----------
+  const joy = $('joy'), knob = $('knob');
+  let joyId = null;
+
+  function mix(x, y) { // x: 右+, y: 前+  (-1〜1)
+    let l = y + x * 0.7, r = y - x * 0.7;
+    const m = Math.max(1, Math.abs(l), Math.abs(r));
+    l /= m; r /= m;
+    const s = maxSpeed();
+    drive = { l: Math.round(l * s), r: Math.round(r * s) };
+    $('driveOut').textContent = `左 ${drive.l} ／ 右 ${drive.r}`;
+  }
+
+  function moveKnob(ev) {
+    const rect = joy.getBoundingClientRect();
+    const R = rect.width / 2;
+    let dx = ev.clientX - (rect.left + R), dy = ev.clientY - (rect.top + R);
+    const d = Math.hypot(dx, dy), lim = R * 0.67;
+    if (d > lim) { dx *= lim / d; dy *= lim / d; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    let x = dx / lim, y = -dy / lim;
+    if (Math.abs(x) < 0.12) x = 0;  // 不感帯
+    if (Math.abs(y) < 0.12) y = 0;
+    mix(x, y);
+  }
+  function resetKnob() {
+    knob.style.transform = 'translate(0,0)';
+    drive = { l: 0, r: 0 };
+    $('driveOut').textContent = '左 0 ／ 右 0';
+  }
+
+  joy.addEventListener('pointerdown', e => {
+    if (joyId !== null) return;
+    joyId = e.pointerId; joy.setPointerCapture(e.pointerId);
+    if (running !== 1 && rxChar && tab === 1) setRunning(1);
+    moveKnob(e);
+  });
+  joy.addEventListener('pointermove', e => { if (e.pointerId === joyId) moveKnob(e); });
+  const endJoy = e => { if (e.pointerId === joyId) { joyId = null; resetKnob(); } };
+  joy.addEventListener('pointerup', endJoy);
+  joy.addEventListener('pointercancel', endJoy);
+  joy.addEventListener('lostpointercapture', endJoy);
+
+  // ---------- キーボード（PC） ----------
+  const keys = new Set();
+  const keyMap = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
+  function keyDrive() {
+    if (tab !== 1 || joyId !== null) return;
+    const y = (keys.has('u') ? 1 : 0) - (keys.has('d') ? 1 : 0);
+    const x = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0);
+    if (running !== 1 && rxChar && (x || y)) setRunning(1);
+    const R = joy.getBoundingClientRect().width / 2 * 0.67;
+    knob.style.transform = `translate(${x * R}px, ${-y * R}px)`;
+    mix(x, y);
+  }
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); $('stopBtn').click(); return; }
+    const k = keyMap[e.code]; if (!k) return;
+    e.preventDefault(); keys.add(k); keyDrive();
+  });
+  window.addEventListener('keyup', e => {
+    const k = keyMap[e.code]; if (!k) return;
+    keys.delete(k); keyDrive();
+  });
+  window.addEventListener('blur', () => { keys.clear(); if (joyId === null) resetKnob(); });
+
+  // 画面を離れたら安全のため停止
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { keys.clear(); joyId = null; resetKnob(); if (running && running !== 1) setRunning(0); }
+  });
+})();
+</script>
+</body>
+</html>
