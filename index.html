@@ -26,6 +26,14 @@
   #connectBtn { background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; }
   #connectBtn.disconnect { background: var(--line); }
 
+  #help { margin: 6px 14px 0; font-size: 12px; }
+  #helpToggle { background: none; color: var(--accent); padding: 2px 0; font-size: 12px; }
+  #helpBody { display: none; background: var(--panel); border-radius: 8px; padding: 8px 12px 10px; margin-top: 4px; color: var(--mute); line-height: 1.6; }
+  #helpBody.open { display: block; }
+  #helpBody ol { margin: 0 0 8px; padding-left: 18px; }
+  #helpBody b { color: var(--text); }
+  #connectAllBtn { background: var(--line); padding: 8px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+  body.connected #help { display: none; }
   #notice { display: none; margin: 10px 14px 0; padding: 10px 12px; border-radius: 8px; background: #3a2c12; color: #ffd58a; font-size: 13px; line-height: 1.5; }
 
   main { flex: 1; display: grid; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; gap: 10px; padding: 10px 14px 14px; min-height: 0; }
@@ -99,6 +107,18 @@
   <button id="connectBtn">接続</button>
 </header>
 <div id="notice"></div>
+<div id="help">
+  <button id="helpToggle">デバイスが表示されないとき ▾</button>
+  <div id="helpBody">
+    <ol>
+      <li>PCなど他の端末と<b>接続したままになっていないか</b>確認（micro:bitは1台としか接続できません）。他の端末で切断し、micro:bitをリセット</li>
+      <li>iPhoneの「設定」→「Bluefy」→ <b>Bluetooth をオン</b></li>
+      <li>micro:bitのLEDに文字（S・R・L・A）が出ているか確認（出ていなければプログラムを書き込み直す）</li>
+      <li>下のボタンで、名前で絞り込まずに周辺の全デバイスから選ぶ（「BBC micro:bit」や名前のない端末を選択）</li>
+    </ol>
+    <button id="connectAllBtn">全デバイスから選んで接続</button>
+  </div>
+</div>
 
 <main>
   <nav id="tabs">
@@ -199,24 +219,41 @@
       ? 'iPhone / iPad の Safari・Chrome は Web Bluetooth に対応していません。App Store の無料アプリ <b>「Bluefy – Web BLE Browser」</b> でこのページを開いてください。'
       : 'このブラウザは Web Bluetooth に対応していません。<b>Chrome</b> または <b>Edge</b> で開いてください（Android は Chrome）。';
     $('connectBtn').disabled = true;
+    $('help').style.display = 'none';
   }
 
   // ---------- 接続 ----------
   $('connectBtn').addEventListener('click', async () => {
     if (device && device.gatt.connected) { await setRunning(0); device.gatt.disconnect(); return; }
+    pickAndConnect(false);
+  });
+  $('connectAllBtn').addEventListener('click', () => pickAndConnect(true));
+  $('helpToggle').addEventListener('click', () => $('helpBody').classList.toggle('open'));
+
+  // all=true: 名前で絞り込まずに全デバイスを表示（iOSで名前が取れない場合の対策）
+  async function pickAndConnect(all) {
     try {
       setStatus('検索中…');
-      device = await navigator.bluetooth.requestDevice({
-        filters: [{ namePrefix: 'BBC micro:bit' }],
-        optionalServices: [UART_SERVICE]
-      });
+      const opts = all
+        ? { acceptAllDevices: true, optionalServices: [UART_SERVICE] }
+        : { filters: [{ namePrefix: 'BBC micro:bit' }, { namePrefix: 'micro:bit' }], optionalServices: [UART_SERVICE] };
+      const d = await navigator.bluetooth.requestDevice(opts);
+      if (device && device !== d) device.removeEventListener('gattserverdisconnected', onDisconnected);
+      device = d;
       device.addEventListener('gattserverdisconnected', onDisconnected);
       await connect();
     } catch (e) {
-      setStatus(device && device.gatt.connected ? '接続中' : '未接続');
-      if (e.name !== 'NotFoundError') alert('接続できませんでした: ' + e.message);
+      const ok = device && device.gatt.connected && rxChar;
+      setStatus(ok ? '接続中' : '未接続', !!ok);
+      if (e.name === 'NotFoundError' && /service/i.test(e.message || '')) {
+        alert('選んだデバイスは micro:bit の UART に対応していません。\nmicro:bit を選んだか、Bluetooth 拡張機能入りのプログラムを書き込んだか確認してください。');
+        if (device && device.gatt.connected) device.gatt.disconnect();
+      } else if (e.name !== 'NotFoundError') {
+        alert('接続できませんでした: ' + e.message);
+      }
+      if (!ok) $('helpBody').classList.add('open');
     }
-  });
+  }
 
   async function connect() {
     setStatus('接続中…');
@@ -233,6 +270,7 @@
     setStatus((device.name || 'micro:bit').replace('BBC micro:bit', 'micro:bit'), true);
     $('connectBtn').textContent = '切断';
     $('connectBtn').classList.add('disconnect');
+    document.body.classList.add('connected');
   }
 
   function onDisconnected() {
@@ -241,6 +279,7 @@
     setStatus('切断されました');
     $('connectBtn').textContent = '接続';
     $('connectBtn').classList.remove('disconnect');
+    document.body.classList.remove('connected');
     showTelemetry(null);
   }
 
